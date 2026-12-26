@@ -422,6 +422,7 @@ async function manage(action, fields, msg) {
 async function loadPeople() {
   if (await work(async () => { S.people = await call('people'); })) render();
 }
+const SETUP_CODE = /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/i;
 const same = d => { if (d.pass !== d.again) throw { text: 'The two passwords are not the same.' }; };
 
 const FORMS = {
@@ -433,6 +434,7 @@ const FORMS = {
     begin();
   },
   async signin(d) {
+    if (SETUP_CODE.test(d.pass.trim())) throw { text: 'That looks like a setup code, not a password. Choose “Use a setup code” below.' };
     const { salt } = await call('salt', { name: d.name });
     const r = await call('login', { name: d.name, key: await derive(d.pass, salt), stay: !!d.stay });
     busy = false;
@@ -440,7 +442,9 @@ const FORMS = {
   },
   async setup(d) {
     same(d);
-    const r = await call('setup', { code: d.code, name: d.name, stay: !!d.stay, ...await newKey(d.pass) });
+    // The whole line from the log works too, not only the code.
+    const code = (d.code.match(/[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}/i) || [d.code])[0];
+    const r = await call('setup', { code, name: d.name, stay: !!d.stay, ...await newKey(d.pass) });
     busy = false;
     enter(r, d.stay);
   },
@@ -463,8 +467,8 @@ const GATE = {
   loading: () => `<div class="glass" style="text-align:center" role="status">${brand}<p class="soft">Opening Apex.</p></div>`,
   trouble: v => `<div class="glass">${brand}<p>${esc(v.msg)}</p>${v.final ? '' : `<button type="button" class="main" ${on(begin)}>Try again</button>`}</div>`,
   family: v => `<form class="glass" data-form="family">${brand}<div><h1 tabindex="-1" style="font-size:26px">Family key</h1><p class="soft sm" style="margin-top:6px">${esc(v.msg || 'This device asks for it once, then remembers it.')}</p></div>${APEX.hint ? `<p class="note">${esc(APEX.hint)}</p>` : ''}${passField('family', 'Family key', 'off')}${problem()}${submit('Continue')}</form>`,
-  signin: v => `<form class="glass" data-form="signin">${brand}<h1 tabindex="-1" style="font-size:26px">Sign in</h1>${APEX.hint ? `<p class="note">${esc(APEX.hint)}</p>` : ''}${v.msg ? `<p class="soft">${esc(v.msg)}</p>` : ''}<label class="field" for="name">Name<input id="name" name="name" autocomplete="username" autocapitalize="none" required></label>${passField('pass', 'Password', 'current-password')}${stay}${problem()}${submit('Sign in')}<p class="soft sm">Forgot your password? Another admin can set a new one for you.</p></form>`,
-  setup: () => `<form class="glass" data-form="setup">${brand}<div><h1 tabindex="-1" style="font-size:26px">Create the first admin</h1><p class="soft sm" style="margin-top:6px">You need the setup code from the Apps Script page.</p></div><label class="field" for="code">Setup code<input id="code" name="code" autocomplete="off" autocapitalize="characters" required></label><label class="field" for="name">Your name<input id="name" name="name" maxlength="40" autocomplete="username" required></label>${passField('pass', 'Password', 'new-password', HINT)}${passField('again', 'Password again', 'new-password')}${stay}${problem()}${submit('Create and sign in')}</form>`,
+  signin: v => `<form class="glass" data-form="signin">${brand}<h1 tabindex="-1" style="font-size:26px">Sign in</h1>${APEX.hint ? `<p class="note">${esc(APEX.hint)}</p>` : ''}${v.msg ? `<p class="soft">${esc(v.msg)}</p>` : ''}<label class="field" for="name">Name<input id="name" name="name" autocomplete="username" autocapitalize="none" required></label>${passField('pass', 'Password', 'current-password')}${stay}${problem()}${submit('Sign in')}<p class="soft sm">Forgot your password? Another admin can set a new one for you, or use a setup code from the Apps Script page.</p><button type="button" class="pill" ${on(() => { S.err = ''; show('setup', { again: true }); })}>Use a setup code</button></form>`,
+  setup: v => `<form class="glass" data-form="setup">${brand}<div><h1 tabindex="-1" style="font-size:26px">${v.again ? 'Use a setup code' : 'Create the first admin'}</h1><p class="soft sm" style="margin-top:6px">Run makeSetupCode on the Apps Script page to get the code. It works once, for one hour.</p></div><label class="field" for="code">Setup code<input id="code" name="code" autocomplete="off" autocapitalize="characters" required></label><label class="field" for="name">Your name<input id="name" name="name" maxlength="40" autocomplete="username" required>${v.again ? '<small>Type your name as before to get your account back. A different name adds another admin.</small>' : ''}</label>${passField('pass', v.again ? 'New password' : 'Password', 'new-password', HINT)}${passField('again', v.again ? 'New password again' : 'Password again', 'new-password')}${stay}${problem()}${submit(v.again ? 'Save and sign in' : 'Create and sign in')}${v.again ? `<button type="button" class="pill" ${on(() => { S.err = ''; show('signin'); })}>Back to sign in</button>` : ''}</form>`,
   firstpass: () => `<form class="glass" data-form="firstpass">${brand}<div><h1 tabindex="-1" style="font-size:26px">Choose your own password</h1><p class="soft sm" style="margin-top:6px">So that only you know it.</p></div>${passField('old', 'Password you were given', 'current-password')}${passField('pass', 'New password', 'new-password', HINT)}${passField('again', 'New password again', 'new-password')}${problem()}${submit('Save and open Apex')}</form>`
 };
 
