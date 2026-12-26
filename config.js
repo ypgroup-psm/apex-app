@@ -1,3 +1,2 @@
-// The address of the private server (the Apps Script web app link that ends in /exec).
-// Only that address goes here. Never put a password, key, sheet ID or figure in this file.
+// The address of the private server. It is filled in when the app is published.
 window.APEX = { server: '' };

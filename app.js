@@ -28,6 +28,8 @@ const ICON = {
 };
 
 const SAY = {
+  E_FAMILY_KEY: () => 'That family key is not right.',
+  E_NO_FAMILY_KEY: () => 'No family key is set yet. Add FAMILY_KEY, at least 12 characters, in the Apps Script project settings.',
   E_WRONG: n => 'That name or password is not right.' + (n ? ' ' + n + (n === '1' ? ' try' : ' tries') + ' left before a short lock.' : ''),
   E_LOCKED: n => 'Locked after too many wrong tries. Try again in ' + n + (n === '1' ? ' minute.' : ' minutes.'),
   E_SETUP_CODE: () => 'That setup code is not right, or it has expired. Run makeSetupCode again to get a new one.',
@@ -38,6 +40,7 @@ const SAY = {
   E_LAST_ADMIN: () => 'Apex needs at least one admin who can sign in.',
   E_REMOVE_ME: () => 'You can’t remove yourself.',
   E_ADMIN_ONLY: () => 'Only an admin can do that.',
+  E_NO_SHEET_ID: p => 'The sheet is not connected yet. Add ' + p + ' in the Apps Script project settings.',
   E_NO_TAB: n => 'The sheet has no tab called ' + n + '.',
   E_BUSY: () => 'The server is busy. Try again in a moment.',
   E_OFFLINE: () => 'Apex can’t reach the server. Check your internet and try again.',
@@ -66,7 +69,7 @@ const store = {
 };
 
 /* ---------- talking to the server ---------- */
-let token = store.get('token');
+let token = store.get('token'), family = store.get('family');
 
 async function call(action, fields) {
   let r;
@@ -74,11 +77,17 @@ async function call(action, fields) {
     // text/plain keeps this a simple request, which Apps Script can answer.
     const res = await (APEX.fetch || fetch)(APEX.server, {
       method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ ...fields, action, token })
+      body: JSON.stringify({ ...fields, action, token, family })
     });
     r = await res.json();
   } catch { throw { code: 'E_OFFLINE' }; }
   if (r.ok) return r.data;
+  if (r.error === 'E_FAMILY_KEY') {
+    // The key was changed on the server, or this device has a wrong one.
+    family = null;
+    store.set('family', null);
+    if (view.name !== 'family') { show('family', { msg: 'The family key was changed. Enter the new one.' }); throw { code: r.error, handled: true }; }
+  }
   if (r.error === 'E_SIGNED_OUT') { leave('You were signed out. Sign in again.'); throw { code: r.error, handled: true }; }
   throw { code: r.error, info: r.info };
 }
@@ -134,6 +143,7 @@ async function load() {
 }
 async function begin() {
   if (!APEX.server && !APEX.fetch) return show('trouble', { msg: 'Apex isn’t connected to its server yet.', final: true });
+  if (!family) return show('family');
   if (token) return load();
   show('loading');
   try { show((await call('hello')).needsSetup ? 'setup' : 'signin'); } catch (e) { show('trouble', { msg: say(e) }); }
@@ -415,6 +425,13 @@ async function loadPeople() {
 const same = d => { if (d.pass !== d.again) throw { text: 'The two passwords are not the same.' }; };
 
 const FORMS = {
+  async family(d) {
+    family = d.family.trim();
+    await call('hello');
+    store.set('family', family);
+    busy = false;
+    begin();
+  },
   async signin(d) {
     const { salt } = await call('salt', { name: d.name });
     const r = await call('login', { name: d.name, key: await derive(d.pass, salt), stay: !!d.stay });
@@ -445,6 +462,7 @@ const stay = '<label class="check"><input type="checkbox" name="stay" checked>Ke
 const GATE = {
   loading: () => `<div class="glass" style="text-align:center" role="status">${brand}<p class="soft">Opening Apex.</p></div>`,
   trouble: v => `<div class="glass">${brand}<p>${esc(v.msg)}</p>${v.final ? '' : `<button type="button" class="main" ${on(begin)}>Try again</button>`}</div>`,
+  family: v => `<form class="glass" data-form="family">${brand}<div><h1 tabindex="-1" style="font-size:26px">Family key</h1><p class="soft sm" style="margin-top:6px">${esc(v.msg || 'This device asks for it once, then remembers it.')}</p></div>${APEX.hint ? `<p class="note">${esc(APEX.hint)}</p>` : ''}${passField('family', 'Family key', 'off')}${problem()}${submit('Continue')}</form>`,
   signin: v => `<form class="glass" data-form="signin">${brand}<h1 tabindex="-1" style="font-size:26px">Sign in</h1>${APEX.hint ? `<p class="note">${esc(APEX.hint)}</p>` : ''}${v.msg ? `<p class="soft">${esc(v.msg)}</p>` : ''}<label class="field" for="name">Name<input id="name" name="name" autocomplete="username" autocapitalize="none" required></label>${passField('pass', 'Password', 'current-password')}${stay}${problem()}${submit('Sign in')}<p class="soft sm">Forgot your password? Another admin can set a new one for you.</p></form>`,
   setup: () => `<form class="glass" data-form="setup">${brand}<div><h1 tabindex="-1" style="font-size:26px">Create the first admin</h1><p class="soft sm" style="margin-top:6px">You need the setup code from the Apps Script page.</p></div><label class="field" for="code">Setup code<input id="code" name="code" autocomplete="off" autocapitalize="characters" required></label><label class="field" for="name">Your name<input id="name" name="name" maxlength="40" autocomplete="username" required></label>${passField('pass', 'Password', 'new-password', HINT)}${passField('again', 'Password again', 'new-password')}${stay}${problem()}${submit('Create and sign in')}</form>`,
   firstpass: () => `<form class="glass" data-form="firstpass">${brand}<div><h1 tabindex="-1" style="font-size:26px">Choose your own password</h1><p class="soft sm" style="margin-top:6px">So that only you know it.</p></div>${passField('old', 'Password you were given', 'current-password')}${passField('pass', 'New password', 'new-password', HINT)}${passField('again', 'New password again', 'new-password')}${problem()}${submit('Save and open Apex')}</form>`

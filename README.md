@@ -1,17 +1,12 @@
 # Apex: screens
 
-The installable screens of Apex, a private look-only finance viewer. This repository is **public**.
+The installable screens of Apex, a private look-only finance viewer.
 
-- It holds screens only: no figures, names, passwords, keys or sheet IDs. Keep it that way.
+**Don't edit files here.** They are published automatically from a private repository, and the next update replaces them.
+
+- Screens only: no figures, names, passwords, keys or sheet IDs.
+- Opening the page shows only a request for the family key, then a sign-in form.
 - After sign-in, figures come from a private server and stay in memory. They are not saved on the device.
-- Opening the page without an account shows only a sign-in form.
-
-| File | What it is |
-|---|---|
-| `index.html`, `app.css`, `app.js` | The screens |
-| `config.js` | The address of the private server, and nothing else |
-| `sw.js`, `manifest.webmanifest`, `icons/` | Make it installable on a phone or computer |
-
-There is no build step. GitHub Pages serves the `main` branch as it is.
+- `config.js` holds the address of that server and nothing else.
 
 Font: Plus Jakarta Sans (SIL Open Font License, `fonts/LICENSE.txt`). Icons by [Streamline](https://www.streamlinehq.com), Core set, CC BY 4.0.
