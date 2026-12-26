@@ -509,6 +509,33 @@ root.addEventListener('click', e => { const b = e.target.closest('[data-on]'); i
 root.addEventListener('input', e => { if (e.target.id === 'q') set({ q: e.target.value, n: 50 }); });
 root.addEventListener('submit', e => { e.preventDefault(); const f = e.target, d = Object.fromEntries(new FormData(f)); work(() => FORMS[f.dataset.form](d)); });
 
+/* ---------- updates ---------- */
+/** An installed app can stay open for days, so it asks for the newest version whenever it is looked at. */
+let checked = Date.now();
+async function checkVersion(back) {
+  if (!APEX.version || APEX.fetch || document.getElementById('update')) return;
+  checked = Date.now();
+  let found;
+  try { found = (await (await fetch('config.js', { cache: 'no-store' })).text()).match(/version: '([^']+)'/)?.[1]; } catch { return; }
+  if (!found || found === APEX.version) return;
+  // Reloading must not lose typed text or a sign-in that ends with the page, and must not loop.
+  const typed = [...root.querySelectorAll('form input:not([type=checkbox])')].some(i => i.value);
+  const keepsIn = view.name !== 'app' || store.get('token');
+  if (back && !busy && !typed && keepsIn && reloadedFor() !== found) return reload(found);
+  const bar = document.createElement('div');
+  bar.id = 'update';
+  bar.className = root.className;
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = `<span>A new version of Apex is ready.${keepsIn ? '' : ' You will sign in again.'}</span><button type="button" class="main">Update</button>`;
+  bar.querySelector('button').onclick = () => reload(found);
+  document.body.append(bar);
+}
+const reloadedFor = () => { try { return sessionStorage.getItem('apex-reloaded'); } catch { return null; } };
+function reload(v) { try { sessionStorage.setItem('apex-reloaded', v); } catch { /* private mode */ } location.reload(); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - checked > 60000) checkVersion(true); });
+setInterval(() => { if (!document.hidden) checkVersion(false); }, 15 * 60000);
+
 if ('serviceWorker' in navigator && !APEX.fetch && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 begin();
+checkVersion(true);
 }
