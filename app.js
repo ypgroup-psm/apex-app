@@ -154,7 +154,8 @@ function prepare(h) {
   h.banks = h.accounts.filter(a => !a.card);
   h.isCard = Object.fromEntries(h.cards.map(a => [a.name, true]));
   h.tx.forEach((t, i) => { t.id = i; });
-  h.people = [...new Set(h.policies.map(p => p.who))];
+  // People in the order of the sheet's Family Members tab, then anyone else.
+  h.people = [...new Set([...(h.family || []), ...h.policies.map(p => p.who)])].filter(n => h.policies.some(p => p.who === n));
   return h;
 }
 
@@ -237,7 +238,7 @@ ${tile('background:var(--btn);color:var(--btnink)', 'left', left < 0 ? 'Spent mo
 ${tile('background:var(--t2)', 'coins', 'Money in', baht(inn), vs(inn, income), () => go('tx', { f: 'in' }))}
 ${tile('background:var(--t3)', 'acc', 'You spent', baht(out), vs(out, spent), () => go('rep'))}
 ${tile('background:var(--t4)', 'cash', 'Cash in bank', baht(c.end.cash), c.asOf, () => go('acc'))}
-${tile('background:var(--t5)', 'up', inv >= 0 ? 'Out of investments' : 'Into investments', baht(Math.abs(inv)), inv >= 0 ? 'Sold more than you bought' : 'Bought more than you sold', () => go('ins', { ins: false }))}
+${tile('background:var(--t5)', 'up', inv >= 0 ? 'Out of investments' : 'Into investments', baht(Math.abs(inv)), inv >= 0 ? 'Sold, so not extra to your cash' : 'Bought more than you sold', () => go('ins', { ins: false }))}
 </div>
 <div class="two">
 <section class="glass stack" style="gap:10px"><div class="between" style="flex-wrap:wrap"><div><h2>Money in and your spending</h2><span class="soft" style="font-size:13px">${S.yr === 'all' ? 'Choose a year to open it' : 'Choose a month to see its transactions'}</span></div>${flowLegend}</div>${flowChart(224)}</section>
@@ -302,14 +303,25 @@ function accounts(c) {
   const some = r => r.lent || r.back, before = first.owedBefore;
   const total = (name, r, was, now) => `<tr><th scope="row">${name}</th><td class="r">${baht(was)}</td><td class="r">${baht(r.lent)}</td><td class="r">${baht(r.back)}</td><td class="r"><strong>${now < 0 ? baht(-now) + ' ahead' : baht(now)}</strong></td></tr>`;
   const cards = cardTotals(c.list);
-  return `<h2>Card spending, ${c.period}</h2>
+  const owes = sum(H.cards, a => Math.max(0, c.end.acc[a.name] || 0)), sold = c.list.some(t => t.kind === 'inv' && t.amt < 0);
+  // Accounts under their bank, biggest bank first. The bank's name isn't repeated on each account.
+  const banks = {};
+  H.banks.forEach(b => { if (c.end.acc[b.name] !== undefined) (banks[b.bank || 'Other'] ||= []).push({ n: b.name.startsWith(b.bank + ' - ') ? b.name.slice(b.bank.length + 3) : b.name, v: c.end.acc[b.name] }); });
+  const groups = Object.entries(banks).map(([name, list]) => ({ name, list: list.sort((x, y) => y.v - x.v), v: sum(list, b => b.v) })).sort((x, y) => y.v - x.v);
+  return `<section class="glass stack" style="gap:4px"><div style="margin-bottom:8px"><h2>How much money do you have?</h2><span class="soft sm">${c.asOf}</span></div>
+<div class="between money"><span>Cash in your banks</span><strong class="num">${baht(c.end.cash)}</strong></div>
+<div class="between money"><span>Investments today<small class="soft">The sheet doesn’t say what they are worth now</small></span><strong class="soft">Not known yet</strong></div>
+<div class="between money"><strong>Total so far, without investments</strong><strong class="mid num">${baht(c.end.cash)}</strong></div>
+<p class="soft sm" style="margin-top:8px">${owes >= 1 ? `You still have ${baht(owes)} to pay on your cards, which will come out of this.` : 'You have nothing left to pay on your cards.'}${sold ? ' Money from investments you sold went into your accounts, so don’t add it again.' : ''}</p></section>
+<section class="glass stack" style="gap:16px"><div class="between" style="flex-wrap:wrap"><div><h2>Bank accounts</h2><span class="soft sm">${c.asOf}</span></div><strong class="mid num">${baht(c.end.cash)}</strong></div>
+<div class="banks">${groups.map(g => `<section class="bank"><div class="between"><h3>${esc(g.name)}</h3><strong class="num">${baht(g.v)}</strong></div>${g.list.map(b => `<div class="between sm"><span>${esc(b.n)}</span><span class="num">${exact(b.v)}</span></div>`).join('')}</section>`).join('')}</div></section>
+<div><h2>Bought on each card, ${c.period}</h2><p class="soft sm" style="margin-top:4px">Everything bought on the card, for you and for others. This is not what you owe. What is left to pay is under each card.</p></div>
 <div class="cardgrid">${cards.map((x, i) => {
     const bill = c.end.acc[x.name] || 0;
-    return `<section class="glass stack" style="gap:14px;background:linear-gradient(var(--${TINT[i % 4]}) 0 134px,var(--glass) 134px)"><h2>${esc(x.name)}</h2><div style="margin-bottom:10px"><div class="mid num" style="font-size:28px">${baht(x.total)}</div><span class="soft sm">${Math.abs(bill) < 1 ? 'Nothing left to pay' : bill < 0 ? baht(-bill) + ' in credit' : baht(bill) + ' left to pay'}</span></div>${segments(x)}
-<div class="stack sm" style="gap:6px">${x.parts.map(p => `<div class="between"><span class="row" style="gap:8px">${dot(COL[p.k])}${esc(p.name)}</span><strong class="num">${baht(p.v)}</strong></div>`).join('')}</div></section>`;
+    return `<section class="glass stack" style="gap:14px;background:linear-gradient(var(--${TINT[i % 4]}) 0 134px,var(--glass) 134px)"><h2>${esc(x.name)}</h2><div style="margin-bottom:10px"><div class="mid num" style="font-size:28px">${baht(x.total)}</div><span class="soft sm">Bought, ${c.period}</span></div>${segments(x)}
+<div class="stack sm" style="gap:6px">${x.parts.map(p => `<div class="between"><span class="row" style="gap:8px">${dot(COL[p.k])}${esc(p.name)}</span><strong class="num">${baht(p.v)}</strong></div>`).join('')}</div>
+<div class="between sm" style="border-top:1px solid var(--line);padding-top:12px;margin-top:auto"><span>Left to pay<br><small class="soft">${c.asOf}</small></span><strong class="num">${Math.abs(bill) < 1 ? 'Nothing' : bill < 0 ? baht(-bill) + ' in credit' : baht(bill)}</strong></div></section>`;
   }).join('')}</div>
-<section class="glass stack" style="gap:14px"><div class="between" style="flex-wrap:wrap"><div><h2>Bank accounts</h2><span class="soft sm">${c.asOf}</span></div><strong class="mid num">${baht(c.end.cash)}</strong></div>
-<div class="scroll"><table class="t" style="min-width:320px"><thead><tr><th>Account</th><th class="r">Balance</th></tr></thead><tbody>${H.banks.map(b => ({ n: b.name, v: c.end.acc[b.name] })).filter(b => b.v !== undefined).sort((x, y) => y.v - x.v).map(b => `<tr><th scope="row">${esc(b.n)}</th><td class="r"><strong>${exact(b.v)}</strong></td></tr>`).join('')}</tbody></table></div></section>
 <section class="glass stack" style="gap:14px"><div><h2>What you paid for others</h2><span class="soft sm">Paybacks never count as income. "Not named" means the note in the sheet doesn’t say which company.</span></div>
 <div class="scroll"><table class="t"><thead><tr><th style="width:28%">Who</th><th class="r">Owed before</th><th class="r">You paid</th><th class="r">Paid back</th><th class="r">Still owed</th></tr></thead><tbody>
 ${co.map(k => row(k, H.owner[k], w => w === k)).filter(some).map(r => `<tr><th scope="row" style="padding-left:28px;font-weight:500"><span class="row" style="gap:8px">${dot(COL[r.k])}${esc(r.name)}</span></th><td></td><td class="r">${baht(r.lent)}</td><td class="r">${baht(r.back)}</td><td></td></tr>`).join('')}
@@ -337,21 +349,27 @@ function insurance(c) {
   return `<div class="between" style="flex-wrap:wrap"><span class="soft">Cover and premiums for the whole family, whoever pays</span>${tabs}</div>
 <section class="glass stack" style="gap:8px"><div class="between" style="flex-wrap:wrap"><div><h2>Premiums paid, ${c.period}</h2><span class="soft sm">From the Payment Log</span></div><span class="mid num">${baht(prem)}</span></div>${premiumChart(200)}</section>
 <section class="glass stack" style="gap:14px"><div class="between" style="flex-wrap:wrap"><div><h2>Policies in force</h2><span class="soft sm">${force.length} policies, life cover ${baht(sum(force, p => p.cover))}</span></div><div class="wrap">${pill('Everyone', !S.fam, () => set({ fam: '' }))}${H.people.map(n => pill(n, S.fam === n, () => set({ fam: n }))).join('')}</div></div>
-${policyTable(live, c)}
+${policyTable(live, c, false, true)}
 ${twice ? '<p class="soft sm">A policy marked "Listed twice" is in the sheet two times with different details. Both rows are shown, but its cover is added up once.</p>' : ''}
 ${nodate.length ? `<p class="soft sm">${nodate.length === 1 ? 'One premium' : nodate.length + ' premiums'} in the log (${baht(sum(nodate, p => p.amt))}) ${nodate.length === 1 ? 'has' : 'have'} no date, so no year counts ${nodate.length === 1 ? 'it' : 'them'}.</p>` : ''}</section>
 ${loose.length ? `<section class="glass stack" style="gap:14px"><div><h2>Payments with no matching policy</h2><span class="soft sm">The policy number in the Payment Log isn’t in the Policy Tracker.</span></div><div class="scroll"><table class="t" style="min-width:520px"><thead><tr><th>Date</th><th>Policy</th><th>Number</th><th>Covers</th><th class="r">Paid</th></tr></thead><tbody>${loose.map(p => `<tr><td class="num">${day(p.d)}</td><th scope="row">${esc(p.name)}</th><td>${esc(p.no)}</td><td>${esc(p.who)}</td><td class="r"><strong>${baht(p.amt)}</strong></td></tr>`).join('')}</tbody></table></div></section>` : ''}
-${ended.length ? `<section class="glass stack off" style="gap:14px"><h2>Ended, lapsed or cancelled</h2>${policyTable(ended, c)}</section>` : ''}`;
+${ended.length ? `<section class="glass stack off" style="gap:14px"><h2>Ended, lapsed or cancelled</h2>${policyTable(ended, c, false, true)}</section>` : ''}`;
 }
-function policyTable(list, c, value) {
+/** byPerson puts each person's policies under their name. */
+function policyTable(list, c, value, byPerson) {
   if (!list.length) return '<p class="soft">No policies here.</p>';
   const seen = {}, paid = {};
   premiumsIn().forEach(p => { paid[p.no] = (paid[p.no] || 0) + p.amt; });
+  list = H.people.flatMap(n => list.filter(p => p.who === n));
+  const title = p => {
+    const own = list.filter(x => x.who === p.who && x.counted);
+    return `<tr class="who"><th scope="rowgroup" colspan="5">${esc(p.who)}<span class="soft">${own.length} ${own.length === 1 ? 'policy' : 'policies'}</span></th><td class="r"><strong>${baht(sum(own, x => x.cover))}</strong></td><td></td><td></td></tr>`;
+  };
   return `<div class="scroll"><table class="t" style="min-width:860px"><thead><tr><th style="width:28%">Policy</th><th>Covers</th><th>Paid by</th><th>Since</th><th>Status</th><th class="r">Life cover</th><th class="r">${value ? 'Value today' : 'Yearly premium'}</th><th class="r">Paid, ${c.period}</th></tr></thead><tbody>
-${list.map(p => {
+${list.map((p, i) => {
     const mine = seen[p.no] ? 0 : paid[p.no] || 0;
     seen[p.no] = true;
-    return `<tr><th scope="row">${esc(p.name)}<div class="soft" style="font-size:13px;font-weight:500">${esc([p.insurer, p.no].filter(Boolean).join(' '))}</div>${p.twice ? '<span class="tag">Listed twice</span>' : ''}</th><td>${esc(p.who)}</td><td>${esc(p.by)}</td><td class="num">${esc(p.since)}</td><td>${esc(p.status)}</td><td class="r">${p.cover ? baht(p.cover) : ''}</td><td class="r">${value ? (p.value ? baht(p.value) : '<span class="soft">No data</span>') : p.premium ? baht(p.premium) : ''}</td><td class="r"><strong>${mine ? baht(mine) : ''}</strong></td></tr>`;
+    return `${byPerson && p.who !== list[i - 1]?.who ? title(p) : ''}<tr><th scope="row">${esc(p.name)}<div class="soft" style="font-size:13px;font-weight:500">${esc([p.insurer, p.no].filter(Boolean).join(' '))}</div>${p.twice ? '<span class="tag">Listed twice</span>' : ''}</th><td>${esc(p.who)}</td><td>${esc(p.by)}</td><td class="num">${esc(p.since)}</td><td>${esc(p.status)}</td><td class="r">${p.cover ? baht(p.cover) : ''}</td><td class="r">${value ? (p.value ? baht(p.value) : '<span class="soft">No data</span>') : p.premium ? baht(p.premium) : ''}</td><td class="r"><strong>${mine ? baht(mine) : ''}</strong></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 
@@ -480,7 +498,7 @@ function render() {
   const f = document.activeElement, keep = f && f.id === 'q' ? [f.selectionStart, f.selectionEnd] : null;
   acts = [];
   root.className = 'app' + (dark ? ' dark' : '') + (shut ? ' shut' : '');
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0a1b1c' : '#fff9ef');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#161d30' : '#fffdf5');
   root.innerHTML = view.name === 'app' ? shell() : `<main class="gate">${GATE[view.name](view)}</main>`;
   if (keep) { const q = document.getElementById('q'); q?.focus(); q?.setSelectionRange(...keep); }
 }
